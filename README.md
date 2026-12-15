@@ -70,3 +70,22 @@ python -m minillm.bench --name en_dense --out reports/bench_en_dense.json
   ```bash
   python scripts/make_report.py
   ```
+
+## Швидка перевірка (Smoke-test)
+
+Щоб швидко переконатися, що весь пайплайн працює без довгого навчання (на малому бюджеті `50e3` токенів):
+
+```bash
+python -m minillm.train --name test_dense --data tinystories --tokens 50e3 --batch 8 --block_size 64 --eval_every 20
+python -m minillm.train --name test_moe   --data tinystories --tokens 50e3 --batch 8 --block_size 64 --eval_every 20 --moe 1 --n_experts 4 --top_k 2
+python -m minillm.evaluate --name test_dense
+python scripts/sample.py --name test_dense --prompt "Once upon a time" --n 40
+python -m minillm.bench --name test_dense
+```
+
+Ознаки успішного проходження:
+* `val` loss під час навчання стабільно зменшується (без `nan` / `inf`), у `runs/test_dense/` та `runs/test_moe/` створюються `ckpt.pt`, `log.jsonl`, `result.json`;
+* `evaluate.py` виводить `test_loss`, `test_ppl`, `test_bpc` і точності на задачах;
+* `sample.py` генерує текст без помилок;
+* `bench.py` виводить швидкість декодування (`decode_tok_s`), `val_loss` у FP32/BF16/INT8 та розміри KV-кешу.
+
