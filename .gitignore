@@ -9,7 +9,6 @@ env/
 
 # ML artifacts, checkpoints & logs
 runs/
-reports/
 *.pt
 *.pth
 *.ckpt
