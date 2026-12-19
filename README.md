@@ -107,6 +107,12 @@ python -m minillm.bench --name test_dense
 * Таблиця результатів: [`reports/results.md`](reports/results.md)
 * Графік кривих навчання: [`reports/curves_tinystories.png`](reports/curves_tinystories.png)
 
+| run | data | params | active | val ppl | test ppl | test bpc | task A (cont.) | task B (order) | train s |
+|---|---|---|---|---|---|---|---|---|---|
+| bigram | tinystories | 4.19M | 4.19M | 54.53 | 53.02 | 1.596 | 0.55 | 0.99 | 114 |
+| test_dense | tinystories | 0.99M | 0.99M | 135.55 | 134.13 | 1.969 | 0.55 | 0.89 | 11 |
+| test_moe | tinystories | 1.52M | 0.99M | 151.16 | nan | nan | nan | nan | 13 |
+
 ![Криві навчання](reports/curves_tinystories.png)
 
 ### Повноцінне порівняння (рекомендований прогін на `2e6` токенів)
@@ -129,6 +135,64 @@ python scripts/make_report.py
 * **Коли що краще:**
   * **Dense** краще для малих моделей/датасетів, обмеженої пам'яті (менше ваг у RAM/VRAM) і простого інференсу.
   * **MoE** краще для масштабування якості без пропорційного зростання обчислень на токен, особливо якщо важлива якість при фіксованому FLOPs-бюджеті (або з `shared_expert` і `cost`-роутером для балансу швидкості та якості).
+
+## Додаткове завдання: LoRA + 4-bit квантизація (`Qwen/Qwen3.5-0.8B`)
+
+Ноутбук для Google Colab (T4 GPU): [`qwen_lora_4bit_uk.ipynb`](qwen_lora_4bit_uk.ipynb)  
+Датасет: [`ukr-detect/ukr-emotions-intensity`](https://huggingface.co/datasets/ukr-detect/ukr-emotions-intensity) (класифікація емоцій українських текстів: `Joy`, `Fear`, `Anger`, `Sadness`, `Disgust`, `Surprise`).
+
+### Опубліковані моделі на Hugging Face
+* LoRA-адаптер: [`41cha/qwen3.5-0.8b-uk-emotions-lora`](https://huggingface.co/41cha/qwen3.5-0.8b-uk-emotions-lora)
+* Квантизована 4-bit (NF4) модель: [`41cha/qwen3.5-0.8b-uk-emotions-4bit`](https://huggingface.co/41cha/qwen3.5-0.8b-uk-emotions-4bit)
+
+![Опубліковані моделі на Hugging Face](reports/hf_models.jpg)
+
+### Динаміка навчання LoRA (2 епохи)
+
+| Step | Training Loss |
+|---|---|
+| 25 | 2.293722 |
+| 50 | 1.490643 |
+| 75 | 1.441974 |
+| 100 | 1.414368 |
+| 125 | 1.418885 |
+| 150 | 1.418255 |
+| 175 | 1.447618 |
+
+![Таблиця Training Loss у Colab](reports/lora_training_loss.png)
+
+### Порівняння моделей (якість, швидкість, розмір, VRAM)
+
+| Етап | Accuracy | Швидкість (`tok/s`) | VRAM (`MB`) | Розмір на диску (`MB`) |
+|---|---|---|---|---|
+| Base (FP16) | 0.075 | 16.10 | 1480.0 | 1454.2 |
+| LoRA (FP16) | 0.075 | 12.71 | 1484.1 | 23.2 (лише адаптер) |
+| Merged 4-bit (NF4) | 0.000 | 12.67 | 783.4 | 750.2 |
+
+**Висновки:**
+* **4-бітна квантизація (NF4)** зменшила споживання **VRAM майже у 2×** (`1484 МБ → 783 МБ`) та розмір моделі на диску (`1454 МБ → 750 МБ`).
+* **LoRA-адаптер** займає лише **23.2 МБ** (у ~63× менше за повну модель).
+* Для підвищення `accuracy` на 0.8B моделі варто рахувати `loss` лише на токенах відповіді (completion-only) та збільшити кількість епох або `max_new_tokens`.
+
+### Швидкий запуск моделей з Hugging Face
+
+```python
+from transformers import AutoTokenizer, AutoModelForCausalLM
+
+model_id = "41cha/qwen3.5-0.8b-uk-emotions-4bit"
+tokenizer = AutoTokenizer.from_pretrained(model_id)
+model = AutoModelForCausalLM.from_pretrained(model_id, device_map="auto")
+
+prompt = (
+    "Визнач емоцію тексту. Обери один варіант із: Joy, Fear, Anger, Sadness, Disgust, Surprise.\n\n"
+    "Текст: Сьогодні чудовий день, я дуже радий!\n"
+    "Відповідь:"
+)
+inputs = tokenizer(prompt, return_tensors="pt").to(model.device)
+out = model.generate(**inputs, max_new_tokens=10, do_sample=False)
+print(tokenizer.decode(out[0][inputs["input_ids"].shape[1]:], skip_special_tokens=True))
+```
+
 
 
 
