@@ -101,4 +101,34 @@ python -m minillm.bench --name test_dense
   * `decode_tok_s`: `234.5` (FP32 без кешу) → `371.4` (FP32 з KV-кешем), `351.6` (BF16), `136.2` (INT8)
   * `val_loss`: `4.948` (FP32 / BF16), `4.949` (INT8)
 
+## Порівняння Dense та MoE, графіки та висновки
+
+Зведена таблиця результатів та графіки навчання генеруються скриптом `scripts/make_report.py`:
+* Таблиця результатів: [`reports/results.md`](reports/results.md)
+* Графік кривих навчання: [`reports/curves_tinystories.png`](reports/curves_tinystories.png)
+
+![Криві навчання](reports/curves_tinystories.png)
+
+### Повноцінне порівняння (рекомендований прогін на `2e6` токенів)
+
+На `50k` токенів обидві моделі ще сильно недонавчені, тому для переконливого порівняння варто прогнати хоча б `2e6`–`6e6` токенів:
+
+```bash
+python -m minillm.train --name en_dense --data tinystories --tokens 2e6 --batch 32 --block_size 128 --threads 4 --eval_every 100
+python -m minillm.train --name en_moe   --data tinystories --tokens 2e6 --batch 32 --block_size 128 --threads 4 --eval_every 100 --moe 1 --n_experts 8 --top_k 2
+python -m minillm.evaluate --name en_dense
+python -m minillm.evaluate --name en_moe
+python scripts/make_report.py
+```
+
+### Висновки: яка архітектура краща та чому
+
+* **За однакових активних параметрів і бюджету токенів (`active_params`):**
+  * **MoE** має більшу загальну ємність (більше параметрів у експертах) при майже тій самій вартості одного forward-проходу (`active_params`), тому на достатньому обсязі даних (мільйони токенів) зазвичай досягає **нижчого `val_loss` / `ppl`**, ніж Dense-модель того ж розміру.
+  * **Dense** простіша в оптимізації, не потребує балансування навантаження (`aux_loss`, `z_loss`) і на **дуже малих бюджетах** (як у smoke-тесті `50k` токенів: `ppl 135.5` проти `151.2`) сходиться швидше, бо всі параметри оновлюються на кожному батчі.
+* **Коли що краще:**
+  * **Dense** краще для малих моделей/датасетів, обмеженої пам'яті (менше ваг у RAM/VRAM) і простого інференсу.
+  * **MoE** краще для масштабування якості без пропорційного зростання обчислень на токен, особливо якщо важлива якість при фіксованому FLOPs-бюджеті (або з `shared_expert` і `cost`-роутером для балансу швидкості та якості).
+
+
 
